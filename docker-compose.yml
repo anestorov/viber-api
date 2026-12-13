@@ -13,5 +13,25 @@ services:
     volumes:
       - viber-data:/home/viber/.ViberPC   # keeps you logged in across rebuilds
 
+  # HTTPS for the API on a server: set DOMAIN in .env, point its DNS here,
+  # open ports 80/443, then: docker compose --profile https up -d
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    container_name: viber-caddy
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    entrypoint: ["sh", "-c", "[ -n \"$$DOMAIN\" ] || { echo 'set DOMAIN in .env' >&2; exit 1; }; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
+    ports:
+      - "80:80"     # needed for the Let's Encrypt challenge and the HTTP->HTTPS redirect
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data   # certificates
+    depends_on:
+      - viber
+
 volumes:
   viber-data:
+  caddy-data:

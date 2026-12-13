@@ -27,9 +27,10 @@ class SendRequest(BaseModel):
     text: str = Field(..., max_length=7000)
 
 
-@app.get("/health")
-async def health():
-    return {"viber_window": await asyncio.to_thread(viber.is_running)}
+@app.get("/status", dependencies=[Depends(auth)])
+async def status():
+    """Whether Viber is running, logged in and connected to its servers."""
+    return await asyncio.to_thread(viber.status)
 
 
 @app.post("/send", dependencies=[Depends(auth)])

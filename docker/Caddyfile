@@ -1,0 +1,15 @@
+# HTTPS front for the API only. VNC is not exposed here: reach it over SSH.
+# Caddy gets and renews a Let's Encrypt certificate for {$DOMAIN} by itself.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy viber:8000
+	log {
+		output stdout
+		# don't write ?token=... query strings to the log
+		format filter {
+			request>uri query {
+				delete token
+			}
+		}
+	}
+}
