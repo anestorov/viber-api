@@ -1,8 +1,23 @@
-# HTTPS front for the API only. VNC is not exposed here: reach it over SSH.
+# HTTPS front for the API, plus the browser VNC under /vnc/.
 # Caddy gets and renews a Let's Encrypt certificate for {$DOMAIN} by itself.
 {$DOMAIN} {
-	encode gzip
-	reverse_proxy viber:8000
+	# Browser VNC (noVNC), for logging Viber in. Two passwords protect it:
+	# this login (VNC_WEB_USER / VNC_WEB_PASSWORD), then VNC_PASSWORD.
+	redir /vnc /vnc/vnc.html?path=vnc/websockify&resize=scale
+	redir /vnc/ /vnc/vnc.html?path=vnc/websockify&resize=scale
+	handle_path /vnc/* {
+		basic_auth {
+			{$VNC_WEB_USER} {$VNC_WEB_HASH}
+		}
+		reverse_proxy viber:6080
+	}
+
+	# The API (it checks its own token).
+	handle {
+		encode gzip
+		reverse_proxy viber:8000
+	}
+
 	log {
 		output stdout
 		# don't write ?token=... query strings to the log

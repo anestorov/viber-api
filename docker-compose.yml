@@ -22,12 +22,15 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-}
-    entrypoint: ["sh", "-c", "[ -n \"$$DOMAIN\" ] || { echo 'set DOMAIN in .env' >&2; exit 1; }; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile"]
+      VNC_WEB_USER: ${VNC_WEB_USER:-viber}
+      VNC_WEB_PASSWORD: ${VNC_WEB_PASSWORD:-}   # empty = browser VNC at /vnc is locked
+    entrypoint: ["sh", "/caddy-entrypoint.sh"]
     ports:
       - "80:80"     # needed for the Let's Encrypt challenge and the HTTP->HTTPS redirect
       - "443:443"
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker/caddy-entrypoint.sh:/caddy-entrypoint.sh:ro
       - caddy-data:/data   # certificates
     depends_on:
       - viber

@@ -1,6 +1,6 @@
 # Viber personal-account API
 
-Runs **Viber Desktop** on a headless Linux server (virtual display), logged in
+Runs **Viber Desktop** on a headless Linux machine (virtual display), logged in
 with your own account, and exposes an HTTP API that sends messages from it.
 
 Viber has no official API for personal accounts (the official Bot API only
@@ -8,76 +8,99 @@ sends as a bot). This project drives the desktop app instead:
 it opens `viber://chat?number=+...`, pastes the text, and presses Enter.
 
 ```
-HTTPS client ──► Caddy (:443, optional) ──► FastAPI (:8000) ──► xdotool/xclip ──► Viber Desktop on Xvfb :99
-                                                                                   ▲
-                                                          you, via VNC over SSH ───┘ (only for login)
+API client ──HTTPS──► Caddy (:443) ──► FastAPI (:8000) ──► xdotool/xclip ──► Viber Desktop on Xvfb :99
+                        │                                                     ▲
+you, in a browser ──────┴── /vnc/ (2 passwords) ──► noVNC (:6080) ────────────┘ (only to log in)
 ```
 
-## Run with Docker (recommended)
+## Ports
 
-Needs Docker Desktop (Windows/Mac) or Docker Engine (Linux).
+| Port | What | Reachable from |
+|---|---|---|
+| 443 | HTTPS: the API, and browser VNC at `/vnc` | the internet, server only (`--profile https`) |
+| 80 | Let's Encrypt challenge, redirects to 443 | the internet, server only (`--profile https`) |
+| 8000 | API over plain HTTP | `127.0.0.1` only |
+| 6080 | VNC in the browser (noVNC): `/vnc.html` | `127.0.0.1` only (Caddy proxies it at `/vnc`) |
+| 5900 | VNC for a VNC app (optional) | `127.0.0.1` only, use an SSH tunnel |
+
+On a server, open only **22, 80 and 443** in the firewall. Never open 6080 or
+5900 directly: VNC controls your logged-in Viber, and its password is only 8
+characters long.
+
+## Deploy to a server (Docker)
+
+Any **x86_64** Linux VPS with at least **2 GB RAM** (Viber has no ARM build),
+e.g. AWS Lightsail 2 GB, Ubuntu 24.04.
+
+1. **Firewall:** allow 22, 80, 443. Give the server a static IP.
+2. **Install Docker:**
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER    # then log out and back in
+   ```
+3. **Get the code and configure it:**
+   ```bash
+   git clone https://github.com/anestorov/viber-api.git && cd viber-api
+   cp .env.example .env
+   openssl rand -hex 32             # use this as API_TOKEN
+   nano .env
+   ```
+   Set `API_TOKEN`, `VNC_PASSWORD`, `DOMAIN` and, for browser VNC over HTTPS,
+   `VNC_WEB_PASSWORD` (12+ characters). With no domain of your own, use
+   the free [sslip.io](https://sslip.io) name for the server's IP, e.g.
+   `DOMAIN=13.53.122.34.sslip.io`. It resolves to that IP and gets a normal,
+   trusted certificate. With your own domain, point an `A` record at the IP.
+4. **Start it** (the `https` profile adds Caddy):
+   ```bash
+   docker compose --profile https up -d --build
+   docker compose logs -f caddy     # wait for "certificate obtained successfully"
+   ```
+5. **Log Viber in (one time).**
+   1. Open **https://DOMAIN/vnc**. Sign in with `VNC_WEB_USER` (default `viber`)
+      and `VNC_WEB_PASSWORD`, then click **Connect** and enter `VNC_PASSWORD`.
+
+      Without `VNC_WEB_PASSWORD`, `/vnc` stays locked; use an SSH tunnel
+      instead: `ssh -L 6080:127.0.0.1:6080 user@SERVER_IP`, then
+      http://localhost:6080/vnc.html.
+   2. Click through the Viber welcome screen until it shows a QR code.
+   3. On your phone: Viber → More → QR scanner → scan it. Accept the history sync.
+
+   After logging in you can remove `VNC_WEB_PASSWORD` from `.env` and run
+   `docker compose --profile https up -d` to lock `/vnc` again.
+
+   Don't keep the same account logged in on another Viber Desktop (e.g. a local
+   copy of this project) at the same time.
+6. **Test:**
+   ```bash
+   curl https://DOMAIN/status -H "Authorization: Bearer YOUR_TOKEN"
+   ```
+   `"state": "connected"` means it's ready. Then send one message to yourself.
+
+The Viber login is kept in the `viber-data` volume and certificates in
+`caddy-data`, so both survive restarts and rebuilds.
+
+To update later: `git pull && docker compose --profile https up -d --build`.
+
+## Run locally (Docker Desktop, for testing)
 
 ```bash
-cp .env.example .env      # then edit .env: set API_TOKEN and VNC_PASSWORD
+cp .env.example .env      # set API_TOKEN and VNC_PASSWORD; leave DOMAIN out
 docker compose up -d --build
 ```
 
-Generate a strong token with `openssl rand -hex 32`.
-
-### Log Viber in (one time)
-
-1. Open http://localhost:6080/vnc.html in your browser, click **Connect**, enter `VNC_PASSWORD`.
-   On a remote server, tunnel first: `ssh -L 6080:127.0.0.1:6080 user@server`.
-2. Click through the Viber welcome screen until it shows a QR code.
-3. On your phone: Viber → More → QR scanner → scan it. Accept the history sync.
-
-The login is kept in the `viber-data` Docker volume, so it survives restarts and rebuilds.
-Check it with `GET /status`: `"state": "connected"` means it's ready to send.
-
-## HTTPS on a public server
-
-All ports are bound to `127.0.0.1`. To call the API from other machines, turn on
-the bundled HTTPS proxy: [Caddy](https://caddyserver.com), which gets and renews
-a Let's Encrypt certificate by itself.
-
-1. Point a DNS name (e.g. `viber-api.example.com`) at the server.
-2. Open ports **80** and **443** in the server's firewall (80 is needed for the
-   certificate challenge and redirects to HTTPS).
-3. Add the name to `.env`:
-   ```
-   DOMAIN=viber-api.example.com
-   ```
-4. Start with the `https` profile:
-   ```bash
-   docker compose --profile https up -d --build
-   ```
-5. Test it:
-   ```bash
-   curl https://viber-api.example.com/status -H "Authorization: Bearer YOUR_TOKEN"
-   ```
-
-Without `--profile https` Caddy isn't started, so local use is unchanged.
-Certificates are kept in the `caddy-data` volume. Caddy logs:
-`docker compose logs -f caddy`.
-
-**Only the API is published.** The VNC screen stays on localhost, because whoever
-reaches it with the VNC password controls your Viber. Log in over an SSH tunnel
-as shown above.
-
-**Security:** over HTTPS the token is the only thing protecting your account.
-Anyone who has it can message as you. Use a long random token, send it in the
-`Authorization` header rather than `?token=` (query strings end up in logs and
-browser history), and rotate it if it leaks: change `API_TOKEN` in `.env` and
-run `docker compose up -d`.
+Log in at http://localhost:6080/vnc.html (no tunnel needed), then call the API
+at `http://localhost:8000`. On Apple Silicon, Viber runs under x86 emulation:
+turn on Docker Desktop → Settings → General → "Use Rosetta for x86_64/amd64
+emulation".
 
 ## Run on a plain Linux server (no Docker)
 
 `./install.sh` as root (Ubuntu 22.04/24.04, Debian 12) sets up the same stack with
-systemd. To log in, tunnel with `ssh -L 5900:localhost:5900 -L 8000:localhost:8000 root@SERVER`
-and use a VNC viewer on `localhost:5900`. Logs: `journalctl -u viber-api -u viber-desktop -f`.
+systemd. To log in, tunnel with `ssh -L 5900:127.0.0.1:5900 root@SERVER_IP` and
+connect a VNC app to `localhost:5900`. Logs:
+`journalctl -u viber-api -u viber-desktop -f`.
 
-For HTTPS without Docker, install Caddy from your distro and use this
-`/etc/caddy/Caddyfile`:
+For HTTPS, install Caddy from your distro and use this `/etc/caddy/Caddyfile`:
 
 ```
 viber-api.example.com {
@@ -85,23 +108,25 @@ viber-api.example.com {
 }
 ```
 
-## Send messages
+## API
+
+All endpoints need the token: `Authorization: Bearer YOUR_TOKEN`.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /send` `{phone, text}` | Send a text message. Phone in international format. |
+| `GET /status` | Whether Viber is running, logged in and connected. |
+| `GET /screenshot` | PNG of the virtual screen (debugging). |
 
 ```bash
-curl -X POST https://viber-api.example.com/send \
+curl -X POST https://DOMAIN/send \
   -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
   -d '{"phone": "+359888123456", "text": "Здравей! 👋"}'
 ```
 
-Locally (or through an SSH tunnel) use `http://localhost:8000` instead.
+Locally, use `http://localhost:8000` instead of `https://DOMAIN`.
 
-| Endpoint | Auth | Purpose |
-|---|---|---|
-| `POST /send` `{phone, text}` | yes | Send a text message. Phone in international format. |
-| `GET /status` | yes | Connection status: `state` (`connected`, `offline`, `not_logged_in`, `not_running`), `logged_in`, `account`, `server_connections`. |
-| `GET /screenshot` | yes | PNG of the virtual screen (login / debugging). |
-
-Example `/status` response:
+`/status` response:
 
 ```json
 {
@@ -115,27 +140,41 @@ Example `/status` response:
 }
 ```
 
+`state` is `connected`, `offline` (running and logged in, but no connection to
+Viber's servers), `not_logged_in` or `not_running`.
+
 Messages are sent one at a time, at least `SEND_MIN_INTERVAL` seconds apart.
+
+## Security
+
+- The token is the only thing protecting the API. Anyone who has it can message
+  as you. Use a long random one and send it in the `Authorization` header, not
+  as `?token=` (query strings end up in logs and browser history).
+- To rotate it: change `API_TOKEN` in `.env`, then run
+  `docker compose --profile https up -d`.
+- Browser VNC at `/vnc` is behind two passwords (`VNC_WEB_PASSWORD`, then
+  `VNC_PASSWORD`). Use a long, unique `VNC_WEB_PASSWORD`, and leave it empty
+  when you don't need VNC.
+- Expect requests from internet scanners in the Caddy log (WordPress paths,
+  `/.env`, etc.) soon after the certificate is issued: new certificates are
+  public. They get a redirect or a 401 and can be ignored.
 
 ## Limitations & caveats
 
-- **Not tested against a live Viber yet.** The first time, send to yourself and
-  watch with VNC. If the message doesn't go out, raise `CHAT_OPEN_DELAY` in
-  `.env` and run `docker compose up -d`.
+- **Not tested much against a live Viber yet.** The first time, send to yourself
+  and watch over VNC. If the message doesn't go out, raise `CHAT_OPEN_DELAY` in
+  `.env` and restart.
 - Recipients must be Viber users; you address them by phone number. `/send`
   can't yet tell when a number isn't on Viber, so check with `/screenshot`.
-- Viber Desktop is x86_64-only. On ARM (Apple Silicon, Graviton) it runs
-  emulated: slower, and may be unstable. On a Mac, turn on Docker Desktop's
-  "Use Rosetta for x86_64/amd64 emulation".
-- Text only (no images/files yet).
+- Text only (no images, files, groups or polls yet).
 - Automating a personal account is against Viber's Terms of Service. Mass or
   fast sending can get the account restricted — keep volumes personal-scale.
 - Your phone must stay registered; if you reinstall Viber on the phone, log in
-  again (see "Log Viber in").
+  again (step 5).
 
 ## Logs
 
 ```bash
-docker compose logs -f            # everything
-docker compose logs -f caddy      # HTTPS proxy only
+docker compose logs -f viber      # Viber and the API
+docker compose logs -f caddy      # HTTPS proxy
 ```
