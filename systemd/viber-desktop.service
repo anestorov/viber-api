@@ -1,0 +1,13 @@
+[Unit]
+Description=Viber Desktop
+After=viber-wm.service
+Requires=viber-xvfb.service
+[Service]
+User=viber
+Environment=DISPLAY=:99
+WorkingDirectory=/home/viber
+ExecStart=/usr/bin/dbus-run-session -- /opt/viber/Viber
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

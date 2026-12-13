@@ -1,0 +1,11 @@
+[Unit]
+Description=Window manager for Viber display
+After=viber-xvfb.service
+Requires=viber-xvfb.service
+[Service]
+User=viber
+Environment=DISPLAY=:99
+ExecStart=/usr/bin/openbox
+Restart=always
+[Install]
+WantedBy=multi-user.target

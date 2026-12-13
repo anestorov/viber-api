@@ -1,0 +1,17 @@
+services:
+  viber:
+    build: .
+    platform: linux/amd64
+    container_name: viber-api
+    env_file: .env
+    shm_size: 1gb
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"   # HTTP API
+      - "127.0.0.1:6080:6080"   # browser VNC (login)  -> http://localhost:6080/vnc.html
+      - "127.0.0.1:5900:5900"   # plain VNC (optional)
+    volumes:
+      - viber-data:/home/viber/.ViberPC   # keeps you logged in across rebuilds
+
+volumes:
+  viber-data:

@@ -1,0 +1,11 @@
+[Unit]
+Description=Viber HTTP API
+After=viber-desktop.service
+[Service]
+User=viber
+WorkingDirectory=/opt/viber-api
+EnvironmentFile=/opt/viber-api/.env
+ExecStart=/opt/viber-api/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+[Install]
+WantedBy=multi-user.target

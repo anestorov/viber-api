@@ -1,0 +1,10 @@
+[Unit]
+Description=VNC (localhost only) to view the Viber display
+After=viber-xvfb.service
+Requires=viber-xvfb.service
+[Service]
+User=viber
+ExecStart=/usr/bin/x11vnc -display :99 -localhost -forever -shared -rfbauth /home/viber/.vnc/passwd -rfbport 5900
+Restart=always
+[Install]
+WantedBy=multi-user.target
